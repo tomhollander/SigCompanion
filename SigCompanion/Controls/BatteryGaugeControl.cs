@@ -20,7 +20,7 @@ public sealed class BatteryGaugeControl : Control
     private const double SegmentSweep = TotalSweep / Segments;
     private const double GapDegrees = 2.4d;
 
-    private readonly record struct RingKey(double Width, double Height, double SocPercent, double ReservePercent, bool IsGridConnected);
+    private readonly record struct RingKey(double Width, double Height, double SocPercent, double ReservePercent, bool IsGridConnected, IBrush InnerCircleBrush);
 
     private readonly record struct RingLayout(Point Center, double Radius, double RingThickness, double Size)
     {
@@ -47,6 +47,12 @@ public sealed class BatteryGaugeControl : Control
     public static readonly StyledProperty<double> BatteryPowerProperty =
         AvaloniaProperty.Register<BatteryGaugeControl, double>(nameof(BatteryPower), 0d);
 
+    public static readonly StyledProperty<bool> IsBatteryChargingProperty =
+        AvaloniaProperty.Register<BatteryGaugeControl, bool>(nameof(IsBatteryCharging));
+
+    public static readonly StyledProperty<bool> IsBatteryDischargingProperty =
+        AvaloniaProperty.Register<BatteryGaugeControl, bool>(nameof(IsBatteryDischarging));
+
     public static readonly StyledProperty<bool> EnableAnimationsProperty =
         AvaloniaProperty.Register<BatteryGaugeControl, bool>(nameof(EnableAnimations), true);
 
@@ -58,7 +64,7 @@ public sealed class BatteryGaugeControl : Control
     private static readonly IBrush DarkAmberBrush = new SolidColorBrush(Darken(AmberColor, 0.8d));
     private static readonly IBrush InactiveBrush = new SolidColorBrush(Color.Parse("#666666"));
     private static readonly IBrush DividerBrush = new SolidColorBrush(Color.Parse("#161616"));
-    private static readonly IBrush InnerCircleBrush = PowerColors.GridBrush;
+    private static readonly IBrush ChargingBrush = new SolidColorBrush(Color.Parse("#00C16A"));
 
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(30) };
     private readonly Pen _activePen = new() { LineCap = PenLineCap.Flat };
@@ -69,7 +75,8 @@ public sealed class BatteryGaugeControl : Control
 
     static BatteryGaugeControl()
     {
-        AffectsRender<BatteryGaugeControl>(StateOfChargeProperty, ReservePercentProperty, IsGridConnectedProperty, BatteryPowerProperty, EnableAnimationsProperty);
+        AffectsRender<BatteryGaugeControl>(StateOfChargeProperty, ReservePercentProperty, IsGridConnectedProperty,
+            BatteryPowerProperty, IsBatteryChargingProperty, IsBatteryDischargingProperty, EnableAnimationsProperty);
     }
 
     public BatteryGaugeControl()
@@ -121,6 +128,18 @@ public sealed class BatteryGaugeControl : Control
         set => SetValue(BatteryPowerProperty, value);
     }
 
+    public bool IsBatteryCharging
+    {
+        get => GetValue(IsBatteryChargingProperty);
+        set => SetValue(IsBatteryChargingProperty, value);
+    }
+
+    public bool IsBatteryDischarging
+    {
+        get => GetValue(IsBatteryDischargingProperty);
+        set => SetValue(IsBatteryDischargingProperty, value);
+    }
+
     public bool EnableAnimations
     {
         get => GetValue(EnableAnimationsProperty);
@@ -159,13 +178,14 @@ public sealed class BatteryGaugeControl : Control
 
         var clampedSoc = Math.Clamp(StateOfCharge, 0d, 100d);
         var reservePercent = Math.Clamp(ReservePercent, 0d, 100d);
-        var key = new RingKey(width, height, clampedSoc, reservePercent, IsGridConnected);
+        var innerCircleBrush = IsBatteryCharging ? ChargingBrush : IsBatteryDischarging ? PowerColors.GridBrush : InactiveBrush;
+        var key = new RingKey(width, height, clampedSoc, reservePercent, IsGridConnected, innerCircleBrush);
         var layout = RingLayout.Create(width, height);
         if (_ringKey != key)
         {
             _ringKey = key;
             _backgroundRing = BuildBackgroundRing(layout, clampedSoc, IsGridConnected);
-            _foregroundRing = BuildForegroundRing(layout, reservePercent);
+            _foregroundRing = BuildForegroundRing(layout, reservePercent, innerCircleBrush);
         }
 
         _backgroundRing.Draw(context);
@@ -237,7 +257,7 @@ public sealed class BatteryGaugeControl : Control
         return group;
     }
 
-    private static DrawingGroup BuildForegroundRing(RingLayout layout, double reservePercent)
+    private static DrawingGroup BuildForegroundRing(RingLayout layout, double reservePercent, IBrush innerCircleBrush)
     {
         var group = new DrawingGroup();
         if (reservePercent > 0d)
@@ -253,7 +273,7 @@ public sealed class BatteryGaugeControl : Control
         };
         var innerCirclePen = new Pen
         {
-            Brush = InnerCircleBrush,
+            Brush = innerCircleBrush,
             Thickness = Math.Max(2d, layout.Size * 0.014d),
         };
 
