@@ -3,6 +3,8 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-ios</TargetFramework>
     <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <AppIcon>AppIcon</AppIcon>
+    <DisableFastUpToDateCheck Condition="'$(OS)' == 'Windows_NT'">true</DisableFastUpToDateCheck>
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
@@ -12,5 +14,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SigCompanion\SigCompanion.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The iOS SDK's manifest cache does not track the plist contents or AppIcon setting. -->
+    <_CompileAppManifestInputFile Include="$(MSBuildProjectDirectory)/Info.plist;$(MSBuildProjectFullPath)" />
   </ItemGroup>
 </Project>

@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>SigCompanion</string>
+	<string>Sig Companion</string>
 	<key>CFBundleIdentifier</key>
 	<string>companyName.SigCompanion</string>
 	<key>CFBundleShortVersionString</key>
