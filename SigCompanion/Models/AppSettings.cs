@@ -19,7 +19,7 @@ public sealed class AppSettings
     public bool ShowEnergyPrices { get; set; }
     public SigenergyPriceThresholds SigenergyBuyThresholds { get; set; } = SigenergyPriceThresholds.DefaultBuy;
     public SigenergyPriceThresholds SigenergySellThresholds { get; set; } = SigenergyPriceThresholds.DefaultSell;
-    public string ChartData { get; set; } = "Power";
+    public string ChartData { get; set; } = "Both";
     public bool UseModbus { get; set; }
     public string? ModbusHost { get; set; }
     public int ModbusPort { get; set; } = 502;

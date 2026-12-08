@@ -460,12 +460,12 @@ namespace SigCompanion.ViewModels
             }
 
             var suffix = provider.MinorUnitSuffix;
-            if (suffix.Length == 0)
+            var rounded = decimal.Round(amount, 0, MidpointRounding.AwayFromZero);
+            if (suffix.Length == 0 || rounded is >= 100m or <= -100m)
             {
                 return (amount / 100m).ToString("C", provider.CurrencyCulture);
             }
 
-            var rounded = decimal.Round(amount, 0, MidpointRounding.AwayFromZero);
             return rounded.ToString("0", provider.CurrencyCulture) + suffix;
         }
 
@@ -1237,10 +1237,10 @@ namespace SigCompanion.ViewModels
             var battery = GetChartSeriesValues(charts, "BATTERY");
             var grid = GetChartSeriesValues(charts, "GRID");
             var load = GetChartSeriesValues(charts, "TO_LOAD");
-            var evac = GetChartSeriesValues(charts, "TO_EVAC");
+            var ev = GetChartSeriesValues(charts, "TO_EVAC", "TO_EVDC");
             var gridExport = grid;
 
-            var times = solar.Keys.Concat(battery.Keys).Concat(grid.Keys).Concat(load.Keys).Concat(evac.Keys)
+            var times = solar.Keys.Concat(battery.Keys).Concat(grid.Keys).Concat(load.Keys).Concat(ev.Keys)
                 .Distinct()
                 .OrderBy(t => t)
                 .ToArray();
@@ -1282,7 +1282,7 @@ namespace SigCompanion.ViewModels
             decimal GridImport(DateTime t) => Math.Max(GetValue(grid, t), 0m);
             decimal BatteryCharge(DateTime t) => Math.Min(GetValue(battery, t), 0m);
             decimal Home(DateTime t) => Math.Min(GetValue(load, t), 0m);
-            decimal Evac(DateTime t) => Math.Min(GetValue(evac, t), 0m);
+            decimal Ev(DateTime t) => Math.Min(GetValue(ev, t), 0m);
             decimal GridExport(DateTime t) => Math.Min(GetValue(gridExport, t), 0m);
 
             historicalPowerLineSeries =
@@ -1290,10 +1290,10 @@ namespace SigCompanion.ViewModels
                 CreateSeries("Grid", PowerColors.GridHex, times, t => Sun(t) + BatteryDischarge(t) + GridImport(t), t => GridImport(t) + GridExport(t)),
                 CreateSeries("Battery", PowerColors.BatteryHex, times, t => Sun(t) + BatteryDischarge(t), t => BatteryDischarge(t) + BatteryCharge(t)),
                 CreateSeries("Solar", PowerColors.SolarHex, times, t => Sun(t), t => Sun(t)),
-                CreateSeries("Grid", PowerColors.GridHex, times, t => Home(t) + Evac(t) + BatteryCharge(t) + GridExport(t), t => GridExport(t), showInLegend: false),
-                CreateSeries("Battery", PowerColors.BatteryHex, times, t => Home(t) + Evac(t) + BatteryCharge(t), t => BatteryCharge(t), showInLegend: false),
-                .. times.Any(t => Evac(t) != 0m)
-                    ? [CreateSeries("EV", PowerColors.EvHex, times, t => Home(t) + Evac(t), t => Evac(t))]
+                CreateSeries("Grid", PowerColors.GridHex, times, t => Home(t) + Ev(t) + BatteryCharge(t) + GridExport(t), t => GridExport(t), showInLegend: false),
+                CreateSeries("Battery", PowerColors.BatteryHex, times, t => Home(t) + Ev(t) + BatteryCharge(t), t => BatteryCharge(t), showInLegend: false),
+                .. times.Any(t => Ev(t) != 0m)
+                    ? [CreateSeries("EV", PowerColors.EvHex, times, t => Home(t) + Ev(t), t => Ev(t))]
                     : Array.Empty<ISeries>(),
                 CreateSeries("Home", PowerColors.HomeHex, times, t => Home(t), t => Home(t)),
             ];
