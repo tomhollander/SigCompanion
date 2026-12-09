@@ -6,6 +6,7 @@ using LiveChartsCore;
 using LiveChartsCore.Defaults;
 using LiveChartsCore.SkiaSharpView;
 using LiveChartsCore.SkiaSharpView.Painting;
+using LiveChartsCore.SkiaSharpView.Painting.Effects;
 using SigCompanion.Lib.EnergyPrices;
 using SigCompanion.Lib.Sigen;
 using SigCompanion.Lib.Sigen.Modbus;
@@ -1345,7 +1346,11 @@ namespace SigCompanion.ViewModels
                     Values = historicalSocPoints,
                     ScalesYAt = showPower ? 1 : 0,
                     Fill = ChartData == "Battery SoC" ? new SolidColorPaint(socColor.WithAlpha(80)) : null,
-                    Stroke = new SolidColorPaint(socColor) { StrokeThickness = 2 },
+                    Stroke = new SolidColorPaint(socColor)
+                    {
+                        StrokeThickness = 3,
+                        PathEffect = new DashEffect([2, 3])
+                    },
                     GeometrySize = 0,
                     LineSmoothness = 0,
                     XToolTipLabelFormatter = point => new DateTime((long)point.Coordinate.SecondaryValue).ToString("h:mm tt", CultureInfo.InvariantCulture),
