@@ -6,6 +6,9 @@
     <AppIcon>AppIcon</AppIcon>
     <DisableFastUpToDateCheck Condition="'$(OS)' == 'Windows_NT'">true</DisableFastUpToDateCheck>
     <Nullable>enable</Nullable>
+    <ProvisioningType>automatic</ProvisioningType>
+    <CodesignKey>iPhone Developer</CodesignKey>
+    <CodesignProvision></CodesignProvision>
   </PropertyGroup>
 
   <ItemGroup>
