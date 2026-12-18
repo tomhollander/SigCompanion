@@ -34,8 +34,10 @@ namespace SigCompanion.ViewModels
     {
         private static readonly TimeSpan BackupSocCacheDuration = TimeSpan.FromHours(1);
         private static readonly TimeSpan BackupSocRetryDelay = TimeSpan.FromMinutes(1);
-        private readonly SigenUiApi _sigenUiApi;
+        private readonly HttpClient _httpClient;
+        private SigenUiApi _sigenUiApi;
         private readonly AppSettingsStore _settingsStore;
+        private readonly Action<Func<AppSettings>> _startSession;
         private readonly Func<BatteryChargeAlert, Task>? _playBatteryAlert;
         private BatteryChargeAlerts _batteryChargeAlerts = new();
         private AppSettings _settings;
@@ -49,14 +51,19 @@ namespace SigCompanion.ViewModels
         private readonly DispatcherTimer _clockTimer;
 
         public MainViewModel(Func<BatteryChargeAlert, Task>? playBatteryAlert = null)
+            : this(new AppSettingsStore(), new HttpClient(), Telemetry.StartSession, playBatteryAlert)
+        {
+        }
+
+        internal MainViewModel(AppSettingsStore settingsStore, HttpClient httpClient,
+            Action<Func<AppSettings>> startSession, Func<BatteryChargeAlert, Task>? playBatteryAlert = null)
         {
             _playBatteryAlert = playBatteryAlert;
-            var httpClient = new HttpClient();
-            var apiClient = new SigenApiClient(httpClient);
-            var cachedApiClient = new SigenCachedApiClient(apiClient);
-            _sigenUiApi = new SigenUiApi(cachedApiClient);
+            _httpClient = httpClient;
+            _sigenUiApi = CreateSigenUiApi();
 
-            _settingsStore = new AppSettingsStore();
+            _settingsStore = settingsStore;
+            _startSession = startSession;
             _settings = new AppSettings();
 
             systems = [];
@@ -82,6 +89,10 @@ namespace SigCompanion.ViewModels
             currentPage = AppPage.Login; 
 
             signInCommand = new AsyncRelayCommand(SignInAsync);
+            openSignInCommand = new RelayCommand(OpenSignIn);
+            continueWithoutCloudCommand = new AsyncRelayCommand(SignOutAsync);
+            connectModbusCommand = new AsyncRelayCommand(ConnectModbusAsync);
+            continueWithoutModbusCommand = new RelayCommand(ContinueWithoutModbus);
             openSettingsCommand = new RelayCommand(OpenSettings);
             backToMainCommand = new AsyncRelayCommand(BackToMainAsync);
             signOutCommand = new AsyncRelayCommand(SignOutAsync);
@@ -93,6 +104,9 @@ namespace SigCompanion.ViewModels
 
             _ = InitializeAsync();
         }
+
+        private SigenUiApi CreateSigenUiApi() =>
+            new(new SigenCachedApiClient(new SigenApiClient(_httpClient)));
 
         [ObservableProperty]
         private string username;
@@ -265,7 +279,27 @@ namespace SigCompanion.ViewModels
         private bool isCloudApiUnavailable;
 
         [ObservableProperty]
-        private string cloudUnavailableError;
+        private string cloudUnavailableError = string.Empty;
+
+        [ObservableProperty]
+        private bool isSignedOut;
+
+        public bool IsSignedIn => _isAuthenticated;
+        public bool IsCloudStatusVisible => IsSignedOut || IsCloudApiUnavailable;
+        public string CloudStatusMessage => IsSignedOut ? "Not signed in" : CloudUnavailableError;
+        public string ModbusUnconfiguredMessage => IsSignedOut
+            ? "Realtime data via Modbus has not been configured. Configure Modbus or sign in to receive data."
+            : "Realtime data via Modbus has not been configured. Data will be refreshed every 5 minutes.";
+
+        partial void OnIsSignedOutChanged(bool value)
+        {
+            OnPropertyChanged(nameof(IsCloudStatusVisible));
+            OnPropertyChanged(nameof(CloudStatusMessage));
+            OnPropertyChanged(nameof(ModbusUnconfiguredMessage));
+        }
+
+        partial void OnIsCloudApiUnavailableChanged(bool value) => OnPropertyChanged(nameof(IsCloudStatusVisible));
+        partial void OnCloudUnavailableErrorChanged(string value) => OnPropertyChanged(nameof(CloudStatusMessage));
 
         [ObservableProperty]
         private bool isModbusUnconfigured;
@@ -524,7 +558,7 @@ namespace SigCompanion.ViewModels
                     EnergyPrices = LabelSigenergyPrices(prices);
                 }
             }
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            catch (Exception ex) when (ex is not SigenAuthenticationException && !cancellationToken.IsCancellationRequested)
             {
                 Debug.WriteLine($"Energy price refresh failed ({ex.GetType().Name}).");
             }
@@ -617,18 +651,43 @@ namespace SigCompanion.ViewModels
         }
 
         public bool IsLoginPageVisible => CurrentPage == AppPage.Login;
+        public bool IsModbusSetupVisible => CurrentPage == AppPage.ModbusSetup;
         public bool IsMainPageVisible => CurrentPage != AppPage.Settings;
         public bool IsSettingsPageVisible => CurrentPage == AppPage.Settings;
         public bool IsGridDisconnected => !IsGridConnected;
 
+        [ObservableProperty]
+        private string modbusSetupHost = string.Empty;
+
+        [ObservableProperty]
+        private int modbusSetupPort = 502;
+
+        [ObservableProperty]
+        private string modbusSetupError = string.Empty;
+
+        [ObservableProperty]
+        private bool isConnectingModbus;
+
         private readonly IAsyncRelayCommand signInCommand;
         public IAsyncRelayCommand SignInCommand => signInCommand;
+
+        private readonly IRelayCommand openSignInCommand;
+        public IRelayCommand OpenSignInCommand => openSignInCommand;
+
+        private readonly IAsyncRelayCommand continueWithoutCloudCommand;
+        public IAsyncRelayCommand ContinueWithoutCloudCommand => continueWithoutCloudCommand;
+
+        private readonly IAsyncRelayCommand connectModbusCommand;
+        public IAsyncRelayCommand ConnectModbusCommand => connectModbusCommand;
+
+        private readonly IRelayCommand continueWithoutModbusCommand;
+        public IRelayCommand ContinueWithoutModbusCommand => continueWithoutModbusCommand;
 
         private readonly IRelayCommand openSettingsCommand;
         public IRelayCommand OpenSettingsCommand => openSettingsCommand;
 
-        private readonly IRelayCommand backToMainCommand;
-        public IRelayCommand BackToMainCommand => backToMainCommand;
+        private readonly IAsyncRelayCommand backToMainCommand;
+        public IAsyncRelayCommand BackToMainCommand => backToMainCommand;
 
         private readonly IAsyncRelayCommand signOutCommand;
         public IAsyncRelayCommand SignOutCommand => signOutCommand;
@@ -636,7 +695,11 @@ namespace SigCompanion.ViewModels
         private async Task InitializeAsync()
         {
             _settings = _settingsStore.Load();
-            Telemetry.StartSession(() => _settings);
+            if (!_settings.ModbusSetupCompleted)
+            {
+                _settingsStore.Save(_settings);
+            }
+            _startSession(() => _settings);
             Username = _settings.Username ?? string.Empty;
             Password = _settings.Password ?? string.Empty;
             SavePassword = _settings.SavePassword;
@@ -649,12 +712,22 @@ namespace SigCompanion.ViewModels
             UseModbus = _settings.UseModbus;
             ModbusHost = _settings.ModbusHost;
             ModbusPort = _settings.ModbusPort;
+            IsModbusUnconfigured = !UseModbus;
             SelectedRegion = SigenRegions.GetByRegion(_settings.Region);
             _sigenUiApi.SetRegion(SelectedRegion);
 
+            if (_settings.ContinueWithoutCloud)
+            {
+                IsSignedOut = true;
+                ShowMainOrModbusSetup();
+                StatusMessage = "Signed out.";
+                RestartModbusPolling();
+                return;
+            }
+
             if (string.IsNullOrWhiteSpace(Username) || string.IsNullOrWhiteSpace(Password))
             {
-                StatusMessage = "Please sign in.";
+                StatusMessage = "Sign in to pull historical and fallback real-time data from Sigen Cloud.";
                 CurrentPage = AppPage.Login;
                 return;
             }
@@ -717,10 +790,9 @@ namespace SigCompanion.ViewModels
                     CurrentPage = AppPage.Login;
                     _isAuthenticated = false;
                     StopPolling();
+                    RestartModbusPolling();
                     return;
                 }
-
-                _isAuthenticated = true;
 
                 var preferredSystem = !string.IsNullOrWhiteSpace(_settings.SystemId)
                     ? Systems.FirstOrDefault(item => string.Equals(item.SystemId, _settings.SystemId, StringComparison.Ordinal))
@@ -736,22 +808,31 @@ namespace SigCompanion.ViewModels
                 _settings.AccessToken = credentials?.AccessToken;
                 _settings.AccessTokenExpiresAt = credentials?.ExpiresAt;
                 _settings.SystemId = SelectedSystem.SystemId;
+                _settings.ContinueWithoutCloud = false;
                 _settingsStore.Save(_settings);
 
-                CurrentPage = AppPage.Main;
+                _isAuthenticated = true;
+                OnPropertyChanged(nameof(IsSignedIn));
+                IsSignedOut = false;
+                ShowMainOrModbusSetup();
                 StatusMessage = "Signed in.";
+                StartPolling(SelectedSystem.SystemId);
             }
             catch (SigenRateLimitException)
             {
                 _isAuthenticated = false;
+                OnPropertyChanged(nameof(IsSignedIn));
                 StopPolling();
+                RestartModbusPolling();
                 CurrentPage = AppPage.Login;
                 StatusMessage = "The Sigenergy API is rate-limiting requests. Please try again in a few minutes.";
             }
             catch (Exception ex)
             {
                 _isAuthenticated = false;
+                OnPropertyChanged(nameof(IsSignedIn));
                 StopPolling();
+                RestartModbusPolling();
                 CurrentPage = AppPage.Login;
                 StatusMessage = ex.Message;
             }
@@ -761,27 +842,107 @@ namespace SigCompanion.ViewModels
             }
         }
 
-        private void OpenSettings()
+        private void ShowMainOrModbusSetup()
         {
-            if (!_isAuthenticated)
+            CurrentPage = _settings.ModbusSetupCompleted ? AppPage.Main : AppPage.ModbusSetup;
+        }
+
+        private async Task ConnectModbusAsync()
+        {
+            var host = ModbusSetupHost?.Trim();
+            if (string.IsNullOrWhiteSpace(host))
             {
+                ModbusSetupError = "Enter the Modbus IP address.";
                 return;
             }
 
-            CurrentPage = AppPage.Settings;
+            if (ModbusSetupPort is < 1 or > 65535)
+            {
+                ModbusSetupError = "Enter a port between 1 and 65535.";
+                return;
+            }
+
+            IsConnectingModbus = true;
+            ModbusSetupError = string.Empty;
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                using var client = new SigenModbusClient(host, ModbusSetupPort, 247);
+                await client.GetPlantInformationAsync(timeout.Token);
+                ModbusHost = host;
+                ModbusPort = ModbusSetupPort;
+                UseModbus = true;
+                CompleteModbusSetup();
+            }
+            catch (Exception ex) when (ex is IOException or SocketException or TimeoutException or OperationCanceledException or NotSupportedException or ArgumentException)
+            {
+                Debug.WriteLine($"Modbus setup failed: {ex}");
+                ModbusSetupError = ex is OperationCanceledException
+                    ? "Unable to connect to Modbus: connection timed out."
+                    : "Unable to connect to Modbus: " + ex.Message;
+            }
+            finally
+            {
+                IsConnectingModbus = false;
+            }
+        }
+
+        private void ContinueWithoutModbus()
+        {
+            UseModbus = false;
+            CompleteModbusSetup();
+        }
+
+        private void CompleteModbusSetup()
+        {
+            _settings.ModbusSetupCompleted = true;
+            _settingsStore.Save(_settings);
+            if (IsModbusSetupVisible)
+            {
+                CurrentPage = AppPage.Main;
+            }
+        }
+
+        private void OpenSignIn()
+        {
+            StatusMessage = "Sign in to pull historical and fallback real-time data from Sigen Cloud.";
+            CurrentPage = AppPage.Login;
+        }
+
+        private void OpenSettings()
+        {
+            if (_isAuthenticated || IsSignedOut)
+            {
+                CurrentPage = AppPage.Settings;
+            }
         }
 
         private async Task BackToMainAsync()
         {
-            if (!_isAuthenticated)
+            if (IsSignedOut)
             {
+                CurrentPage = AppPage.Main;
                 return;
             }
 
-            await RefreshEnergyPricesAsync();
             if (_isAuthenticated)
             {
-                CurrentPage = AppPage.Main;
+                var api = _sigenUiApi;
+                try
+                {
+                    await RefreshEnergyPricesAsync();
+                    if (_isAuthenticated && ReferenceEquals(api, _sigenUiApi))
+                    {
+                        CurrentPage = AppPage.Main;
+                    }
+                }
+                catch (SigenAuthenticationException ex)
+                {
+                    if (_isAuthenticated && ReferenceEquals(api, _sigenUiApi))
+                    {
+                        HandleAuthenticationFailure(ex);
+                    }
+                }
             }
         }
 
@@ -789,10 +950,14 @@ namespace SigCompanion.ViewModels
         {
             StopPolling();
             _isAuthenticated = false;
+            OnPropertyChanged(nameof(IsSignedIn));
             _isDemoMode = false;
+            _sigenUiApi = CreateSigenUiApi();
 
             _settings = new AppSettings
             {
+                ContinueWithoutCloud = true,
+                ModbusSetupCompleted = _settings.ModbusSetupCompleted,
                 ShowClock = _settings.ShowClock,
                 CyclePagesWhenIdle = _settings.CyclePagesWhenIdle,
                 EnableAnimations = _settings.EnableAnimations,
@@ -832,11 +997,26 @@ namespace SigCompanion.ViewModels
             IsBatteryCharging = false;
             IsBatteryDischarging = false;
             HistoricalStationCards.Clear();
+            UpdateEnergyTotals([]);
             TodayChartDataJson = "-";
             YesterdayChartDataJson = "-";
-
-            CurrentPage = AppPage.Login;
+            historicalPowerLineSeries = [];
+            historicalSocPoints = [];
+            UpdateHistoricalChartSeries();
+            HistoricalXAxes = [];
+            HistoricalSections = [];
+            FlowSolarText = string.Empty;
+            FlowGridText = string.Empty;
+            FlowHomeText = string.Empty;
+            FlowBatteryText = string.Empty;
+            FlowEvText = string.Empty;
+            EvIconVisible = false;
+            PowerFlows = new PowerFlowAllocation { SolarPower = 0, HomePower = 0, GridPower = 0, BatteryPower = 0 };
+            IsCloudApiUnavailable = false;
+            IsSignedOut = true;
+            ShowMainOrModbusSetup();
             StatusMessage = "Signed out.";
+            RestartModbusPolling();
 
             return Task.CompletedTask;
         }
@@ -844,6 +1024,7 @@ namespace SigCompanion.ViewModels
         partial void OnCurrentPageChanged(AppPage value)
         {
             OnPropertyChanged(nameof(IsLoginPageVisible));
+            OnPropertyChanged(nameof(IsModbusSetupVisible));
             OnPropertyChanged(nameof(IsMainPageVisible));
             OnPropertyChanged(nameof(IsSettingsPageVisible));
         }
@@ -885,12 +1066,14 @@ namespace SigCompanion.ViewModels
 
             _isDeactivated = false;
 
-            if (!_isAuthenticated || SelectedSystem is null)
+            if (_isAuthenticated && SelectedSystem is not null)
             {
-                return;
+                StartPolling(SelectedSystem.SystemId);
             }
-
-            StartPolling(SelectedSystem.SystemId);
+            else if (IsSignedOut)
+            {
+                RestartModbusPolling();
+            }
         }
 
         private void StartPolling(string systemId)
@@ -911,7 +1094,7 @@ namespace SigCompanion.ViewModels
         {
             StopModbusPolling();
 
-            if (_pollingCts is null || !UseModbus || string.IsNullOrWhiteSpace(ModbusHost))
+            if (_isDeactivated || (!_isAuthenticated && !IsSignedOut) || !UseModbus || string.IsNullOrWhiteSpace(ModbusHost))
             {
                 return;
             }
@@ -970,17 +1153,13 @@ namespace SigCompanion.ViewModels
                     await RefreshDashboardAsync(systemId, cancellationToken);
                     IsCloudApiUnavailable = false;
                 }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                catch (Exception) when (cancellationToken.IsCancellationRequested)
                 {
                     return;
                 }
                 catch (SigenAuthenticationException ex)
                 {
-                    Debug.WriteLine($"Dashboard poll authentication failed: {ex}");
-                    _isAuthenticated = false;
-                    StopPolling();
-                    CurrentPage = AppPage.Login;
-                    StatusMessage = ex.Message;
+                    HandleAuthenticationFailure(ex);
                     return;
                 }
                 catch (Exception ex)
@@ -1001,6 +1180,16 @@ namespace SigCompanion.ViewModels
                     return;
                 }
             }
+        }
+
+        private void HandleAuthenticationFailure(SigenAuthenticationException ex)
+        {
+            Debug.WriteLine($"Cloud authentication failed: {ex}");
+            _isAuthenticated = false;
+            OnPropertyChanged(nameof(IsSignedIn));
+            StopPolling();
+            CurrentPage = AppPage.Login;
+            StatusMessage = ex.Message;
         }
 
         private async Task PollModbusLoopAsync(string host, int port, CancellationToken cancellationToken)
@@ -1425,6 +1614,7 @@ namespace SigCompanion.ViewModels
             Login,
             Main,
             Settings,
+            ModbusSetup,
         }
 
         public string VersionText

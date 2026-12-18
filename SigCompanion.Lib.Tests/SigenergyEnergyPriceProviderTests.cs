@@ -117,6 +117,22 @@ public sealed class SigenergyEnergyPriceProviderTests
         Assert.Equal("p", provider.MinorUnitSuffix);
     }
 
+    [Fact]
+    public async Task BillAuthenticationFailureIsNotTreatedAsMissingBill()
+    {
+        using var client = new HttpClient(new StubHttpHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/device/owner/station/home" => "{\"code\":0,\"data\":{\"stationId\":123,\"countryCode\":\"AU\"}}",
+            "/electricity-price/api/price-preview/home/123" => "{\"code\":0,\"data\":{\"pricePoints\":[{\"localTime\":\"2026-11-21T00:00:00\",\"buyPrice\":0.12,\"sellPrice\":0.04}]}}",
+            _ => throw new SigenAuthenticationException("authentication failed"),
+        }));
+        var api = new SigenUiApi(new SigenCachedApiClient(new SigenApiClient(client)));
+        api.SetCredentials(new SigenCredentials { AccessToken = "test-token" });
+        var provider = new SigenergyEnergyPriceProvider(api);
+
+        await Assert.ThrowsAsync<SigenAuthenticationException>(() => provider.GetPricesAsync(new DateTime(2026, 11, 21, 0, 10, 0)));
+    }
+
     private sealed class ManualTimeProvider : TimeProvider
     {
         public DateTimeOffset UtcNow { get; set; }

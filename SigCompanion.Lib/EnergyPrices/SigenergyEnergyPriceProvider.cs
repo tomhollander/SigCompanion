@@ -54,7 +54,7 @@ public sealed class SigenergyEnergyPriceProvider(SigenUiApi api) : IEnergyPriceP
                 : api.GetDailyBillTotalAsync(stationId, date, cancellationToken)).ConfigureAwait(false);
             return -total;
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (ex is not SigenAuthenticationException && !cancellationToken.IsCancellationRequested)
         {
             // A missing bill should not hide the current tariffs.
             return null;

@@ -129,9 +129,9 @@
                 </Button>
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,40,12,0" PointerPressed="OnStatusIconsPointerPressed">
-                    <Image Source="/Assets/cloud_disconnected.png" Width="25" Height="25" Margin="3" IsVisible="{Binding IsCloudApiUnavailable}" ToolTip.Tip="{Binding CloudUnavailableError}" />
+                    <Image Source="/Assets/cloud_disconnected.png" Width="25" Height="25" Margin="3" IsVisible="{Binding IsCloudStatusVisible}" ToolTip.Tip="{Binding CloudStatusMessage}" />
                     <Image Source="/Assets/modbus_disconnected.png" Width="25" Height="25" Margin="3" IsVisible="{Binding IsModbusUnavailable}" ToolTip.Tip="{Binding ModbusUnavailableError}" />
-                    <Image Source="/Assets/modbus_unconfigured.png" Width="25" Height="25" Margin="3" IsVisible="{Binding IsModbusUnconfigured}" ToolTip.Tip="Realtime data via Modbus has not been configured. Data will be refreshed every 5 minutes." />
+                    <Image Source="/Assets/modbus_unconfigured.png" Width="25" Height="25" Margin="3" IsVisible="{Binding IsModbusUnconfigured}" ToolTip.Tip="{Binding ModbusUnconfiguredMessage}" />
                 </StackPanel>
             </Grid>
         </Border>
@@ -142,7 +142,7 @@
                 Background="#AA000000"
                 HorizontalAlignment="Stretch"
                 VerticalAlignment="Stretch">
-            <Border Width="380"
+            <Border Width="390"
                     Padding="20"
                     CornerRadius="8"
                     Background="#111111"
@@ -168,11 +168,49 @@
 
                     <CheckBox IsChecked="{Binding SavePassword, Mode=TwoWay}" Content="Save password" />
 
-                    <Button Content="Sign In" HorizontalContentAlignment="Center" Command="{Binding SignInCommand}" Width="120" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Content="Sign In" HorizontalContentAlignment="Center" Background="MediumBlue" Command="{Binding SignInCommand}" Width="120" />
+                        <Button Content="Continue without cloud data" Command="{Binding ContinueWithoutCloudCommand}" IsEnabled="{Binding !IsBusy}" />
+                    </StackPanel>
+
 
                     <TextBlock Text="{Binding StatusMessage}" Foreground="#CCCCCC" TextWrapping="Wrap" />
                 </StackPanel>
             </Border>
+        </Border>
+
+        <Border IsVisible="{Binding IsModbusSetupVisible}"
+                Background="#AA000000"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <Border Width="390"
+                        MaxWidth="{Binding $parent[Grid].Bounds.Width}"
+                        Padding="20"
+                        CornerRadius="8"
+                        Background="#111111"
+                        BorderBrush="#2E2E2E"
+                        BorderThickness="1"
+                        Margin="0,24,0,0"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Top">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Connect to Modbus interface" Foreground="#FFFFFF" FontWeight="Bold" FontSize="20" TextWrapping="Wrap" />
+                        <TextBlock Text="Connect to Modbus for frequent real-time data updates when on your local network." Foreground="#CCCCCC" TextWrapping="Wrap" />
+                        <TextBlock Text="IP Address" Foreground="#CCCCCC" />
+                        <TextBox Text="{Binding ModbusSetupHost, Mode=TwoWay}" PlaceholderText="IP Address" IsEnabled="{Binding !IsConnectingModbus}" />
+                        <TextBlock Text="Port" Foreground="#CCCCCC" />
+                        <NumericUpDown Value="{Binding ModbusSetupPort, Mode=TwoWay}" Minimum="1" Maximum="65535" Increment="1" FormatString="0" HorizontalAlignment="Stretch" IsEnabled="{Binding !IsConnectingModbus}" />
+                        <HyperlinkButton Padding="0" NavigateUri="https://github.com/tomhollander/SigCompanion/wiki/Modbus-Information">More details</HyperlinkButton>
+                        <WrapPanel Orientation="Horizontal">
+                            <Button Content="Connect" Background="MediumBlue" Command="{Binding ConnectModbusCommand}" IsEnabled="{Binding !IsConnectingModbus}" Margin="0,0,10,0" />
+                            <Button Content="Continue without Modbus data" Command="{Binding ContinueWithoutModbusCommand}" IsEnabled="{Binding !IsConnectingModbus}" />
+                        </WrapPanel>
+                        <TextBlock Text="Connecting to Modbus..." IsVisible="{Binding IsConnectingModbus}" Foreground="#CCCCCC" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding ModbusSetupError}" Foreground="#CCCCCC" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+            </ScrollViewer>
         </Border>
     </Grid>
 </UserControl>

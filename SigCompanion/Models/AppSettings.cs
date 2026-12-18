@@ -12,6 +12,8 @@ public sealed class AppSettings
     public string? AccessToken { get; set; }
     public DateTimeOffset? AccessTokenExpiresAt { get; set; }
     public string? SystemId { get; set; }
+    public bool ContinueWithoutCloud { get; set; }
+    public bool ModbusSetupCompleted { get; set; } = true;
     public bool ShowClock { get; set; }
     public bool CyclePagesWhenIdle { get; set; }
     public bool EnableAnimations { get; set; } = true;

@@ -4,15 +4,17 @@
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                 <Button Grid.Column="0" Content="◁" Command="{Binding BackToMainCommand}" Padding="8" />
                 <TextBlock Grid.Column="1" Text="Settings" Foreground="#FFFFFF" FontSize="28" FontWeight="SemiBold" VerticalAlignment="Center" />
-                <Button Grid.Column="2" Content="Sign Out" Command="{Binding SignOutCommand}" Padding="14,8" />
+                <Button Grid.Column="2" Content="Sign Out" Command="{Binding SignOutCommand}" IsVisible="{Binding IsSignedIn}" Padding="14,8" />
+                <Button Grid.Column="2" Content="Sign In" Command="{Binding OpenSignInCommand}" IsVisible="{Binding IsSignedOut}" Padding="14,8" />
             </Grid>
             <ScrollViewer Grid.Row="1"  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <Border Background="#101010" CornerRadius="8" Padding="12" MaxWidth="600">
                 
                     <StackPanel Spacing="14">
-                        <TextBlock Text="{Binding Username, StringFormat='Signed in as {0}'}" Foreground="#BEBEBE" FontSize="16" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Username, StringFormat='Signed in as {0}'}" IsVisible="{Binding IsSignedIn}" Foreground="#BEBEBE" FontSize="16" TextWrapping="Wrap" />
+                        <TextBlock Text="Not signed in" IsVisible="{Binding IsSignedOut}" Foreground="#BEBEBE" FontSize="16" TextWrapping="Wrap" />
                         <TextBlock Text="System" Foreground="#FFFFFF" FontSize="20" FontWeight="SemiBold" />
-                        <StackPanel Spacing="6">
+                        <StackPanel Spacing="6" IsVisible="{Binding IsSignedIn}">
                             <TextBlock Text="Active system" Foreground="#BEBEBE" />
                             <ComboBox ItemsSource="{Binding Systems}" SelectedItem="{Binding SelectedSystem, Mode=TwoWay}" HorizontalAlignment="Stretch" MinWidth="260">
                                 <ComboBox.ItemTemplate>
@@ -30,7 +32,7 @@
                         </ToggleSwitch>
                         <StackPanel Spacing="10" IsVisible="{Binding UseModbus}">
                             <StackPanel Spacing="6">
-                                <TextBlock Text="Host" Margin="15,0,0,0" Foreground="#BEBEBE" />
+                                <TextBlock Text="IP Address" Margin="15,0,0,0" Foreground="#BEBEBE" />
                                 <TextBox Text="{Binding ModbusHost, Mode=TwoWay}" Margin="15,0,0,0" MinWidth="260" />
                             </StackPanel>
                             <StackPanel Spacing="6">

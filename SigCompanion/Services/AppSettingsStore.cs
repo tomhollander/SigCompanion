@@ -26,11 +26,16 @@ public sealed class AppSettingsStore
         _settingsPath = Path.Combine(directory, "appsettings.dat");
     }
 
+    internal AppSettingsStore(string settingsPath)
+    {
+        _settingsPath = settingsPath;
+    }
+
     public AppSettings Load()
     {
         if (!File.Exists(_settingsPath))
         {
-            return new AppSettings();
+            return new AppSettings { ModbusSetupCompleted = false };
         }
 
         try
@@ -38,7 +43,7 @@ public sealed class AppSettingsStore
             var fileBytes = File.ReadAllBytes(_settingsPath);
             if (fileBytes.Length == 0)
             {
-                return new AppSettings();
+                return new AppSettings { ModbusSetupCompleted = false };
             }
 
             var bytes = OperatingSystem.IsWindows()

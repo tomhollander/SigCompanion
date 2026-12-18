@@ -59,7 +59,7 @@ public sealed class SigenModbusClientTests
         Assert.Equal(((byte)3, (ushort)40046, (ushort)1), Assert.Single(server.Requests));
     }
 
-    private sealed class ModbusServer : IDisposable
+    internal sealed class ModbusServer : IDisposable
     {
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource _cancellation = new();
@@ -75,8 +75,10 @@ public sealed class SigenModbusClientTests
         public int Port { get; }
         public bool FailDc { get; set; }
         public bool FailAc { get; set; }
+        public bool FailPlant { get; set; }
         public ushort BackupSocRaw { get; init; }
         public ConcurrentQueue<(byte Function, ushort Address, ushort Count)> Requests { get; } = new();
+        public event Action? RequestReceived;
 
         private async Task AcceptConnectionsAsync()
         {
@@ -108,7 +110,8 @@ public sealed class SigenModbusClientTests
                         var address = BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(8));
                         var count = BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(10));
                         Requests.Enqueue((function, address, count));
-                        var fail = (address == 31502 && FailDc) || (address == 32003 && FailAc);
+                        RequestReceived?.Invoke();
+                        var fail = (address == 30000 && FailPlant) || (address == 31502 && FailDc) || (address == 32003 && FailAc);
                         var response = new byte[fail ? 9 : 9 + count * 2];
                         request.AsSpan(0, 4).CopyTo(response);
                         BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(4), (ushort)(response.Length - 6));

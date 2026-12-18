@@ -25,5 +25,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SigCompanion.Lib\SigCompanion.Lib.csproj" />
+    <InternalsVisibleTo Include="SigCompanion.Lib.Tests" />
   </ItemGroup>
 </Project>

@@ -14,12 +14,17 @@ Other information:
  - [FAQs](https://github.com/tomhollander/SigCompanion/wiki/FAQs)
  - [Privacy Policy](https://github.com/tomhollander/SigCompanion/wiki/Privacy-Policy)
 
+On first run, after signing in or choosing **Continue without cloud data**, you can connect
+to the local Modbus interface or continue without it. You can change Modbus settings later
+in Settings. Historical data, charts, and energy prices require a cloud sign-in; use **Sign In**
+in Settings to reconnect to the cloud.
+
 ## Running tests
 
-With the .NET 10 SDK, run the library tests from the repository root:
+With the .NET 10 SDK, run the tests from the repository root:
 
 ```sh
 dotnet test SigCompanion.Lib.Tests/SigCompanion.Lib.Tests.csproj
 ```
 
-The energy pricing tests use mocked HTTP responses and do not require API credentials or mobile workloads.
+The tests use mocked cloud responses and do not require API credentials or mobile workloads.
