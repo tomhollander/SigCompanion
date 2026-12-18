@@ -51,9 +51,10 @@ namespace SigCompanion
             }
             else if (ApplicationLifetime is ISingleViewApplicationLifetime singleViewPlatform)
             {
+                MainViewModel = new MainViewModel(PlayBatteryAlertAsync);
                 singleViewPlatform.MainView = new MainView
                 {
-                    DataContext = new MainViewModel(PlayBatteryAlertAsync)
+                    DataContext = MainViewModel
                 };
             }
 

@@ -49,6 +49,7 @@ namespace SigCompanion.Views
             if (sender is MainViewModel vm &&
                 (e.PropertyName == nameof(MainViewModel.HistoricalPowerSeries) ||
                  e.PropertyName == nameof(MainViewModel.HistoricalXAxes) ||
+                 e.PropertyName == nameof(MainViewModel.HistoricalSections) ||
                  e.PropertyName == nameof(MainViewModel.HistoricalYAxes)))
             {
                 SyncHistoricalChart(vm);
@@ -59,6 +60,7 @@ namespace SigCompanion.Views
         {
             HistoricalPowerChart.Series = vm.HistoricalPowerSeries;
             HistoricalPowerChart.XAxes = vm.HistoricalXAxes;
+            HistoricalPowerChart.Sections = vm.HistoricalSections;
             HistoricalPowerChart.YAxes = vm.HistoricalYAxes;
         }
     }

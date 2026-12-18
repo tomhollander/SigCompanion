@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.iOS;
 using Avalonia.Media;
 using AVFoundation;
@@ -23,6 +24,21 @@ namespace SigCompanion.iOS
         protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)
         {
             App.PlayBatteryAlertAsync = PlayBatteryAlertAsync;
+            var lifecycle = (IAvaloniaAppDelegate)this;
+            lifecycle.Deactivated += (_, e) =>
+            {
+                if (e.Kind == ActivationKind.Background)
+                {
+                    App.MainViewModel?.OnApplicationDeactivated();
+                }
+            };
+            lifecycle.Activated += (_, e) =>
+            {
+                if (e.Kind == ActivationKind.Background)
+                {
+                    App.MainViewModel?.OnApplicationActivated();
+                }
+            };
             return base.CustomizeAppBuilder(builder)
                 .WithInterFont();
         }

@@ -208,6 +208,9 @@ namespace SigCompanion.ViewModels
         private Axis[] historicalXAxes = [];
 
         [ObservableProperty]
+        private RectangularSection[] historicalSections = [];
+
+        [ObservableProperty]
         private Axis[] historicalYAxes = [];
 
         [ObservableProperty]
@@ -894,6 +897,11 @@ namespace SigCompanion.ViewModels
         {
             StopPolling();
 
+            if (_isDeactivated)
+            {
+                return;
+            }
+
             _pollingCts = new CancellationTokenSource();
             _ = PollBatteryStatusLoopAsync(systemId, _pollingCts.Token);
             RestartModbusPolling();
@@ -1308,12 +1316,22 @@ namespace SigCompanion.ViewModels
                 {
                     Labeler = value => value < DateTime.MinValue.Ticks || value > DateTime.MaxValue.Ticks
                         ? string.Empty
-                        : new DateTime((long)value).ToString("h tt", CultureInfo.InvariantCulture),
+                        : new DateTime((long)value).ToString("ht", CultureInfo.InvariantCulture),
                     MinLimit = DateTime.Today.AddDays(-1).Ticks,
                     MaxLimit = DateTime.Today.AddDays(1).Ticks,
                     UnitWidth = TimeSpan.FromHours(2).Ticks,
                     MinStep = TimeSpan.FromHours(2).Ticks,
-                    LabelsPaint = new SolidColorPaint(SKColor.Parse("#AAAAAA"))
+                    LabelsPaint = new SolidColorPaint(SKColor.Parse("#AAAAAA")),
+                    LabelsDensity = 1.5f,
+                }
+            ];
+            HistoricalSections =
+            [
+                new RectangularSection
+                {
+                    Xi = DateTime.Today.Ticks,
+                    Xj = DateTime.Today.Ticks,
+                    Stroke = new SolidColorPaint(SKColor.Parse("#AAAAAA")) { StrokeThickness = 1 },
                 }
             ];
 

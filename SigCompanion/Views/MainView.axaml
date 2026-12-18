@@ -161,10 +161,10 @@
                               HorizontalAlignment="Stretch" />
 
                     <TextBlock Text="Username" Foreground="#CCCCCC" />
-                    <TextBox Text="{Binding Username, Mode=TwoWay}" PlaceholderText="Username" />
+                    <TextBox Text="{Binding Username, Mode=TwoWay}" TextInputOptions.ContentType="Email" PlaceholderText="Username" />
 
                     <TextBlock Text="Password" Foreground="#CCCCCC" />
-                    <TextBox Text="{Binding Password, Mode=TwoWay}" PasswordChar="*" PlaceholderText="Password" />
+                    <TextBox Text="{Binding Password, Mode=TwoWay}" PasswordChar="•" TextInputOptions.ContentType="Password" PlaceholderText="Password" />
 
                     <CheckBox IsChecked="{Binding SavePassword, Mode=TwoWay}" Content="Save password" />
 
