@@ -4,9 +4,25 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:views="using:SigCompanion.Views"
+        xmlns:controls="using:SigCompanion.Controls"
         mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
         x:Class="SigCompanion.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        x:Name="RootWindow"
         Icon="/Assets/sigenstor.png"
+        Background="Black"
         Title="Sig Companion">
-        <views:MainView />
+    <Grid RowDefinitions="Auto,*">
+        <Grid Height="{Binding #RootWindow.WindowDecorationMargin.Top}"
+              IsVisible="{Binding #RootWindow.IsExtendedIntoWindowDecorations}"
+              Background="Transparent"
+              WindowDecorationProperties.ElementRole="TitleBar">
+            <controls:TitleBarLogoPanel IsHitTestVisible="False">
+                <Image Source="/Assets/app_logo.png" Height="15" Opacity="0.8"
+                       IsVisible="{Binding IsMainPageVisible}" />
+            </controls:TitleBarLogoPanel>
+        </Grid>
+        <views:MainView Grid.Row="1"
+                        ShowDashboardLogo="{Binding !#RootWindow.IsExtendedIntoWindowDecorations}" />
+    </Grid>
 </Window>

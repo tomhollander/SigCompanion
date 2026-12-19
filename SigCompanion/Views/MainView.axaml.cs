@@ -15,6 +15,15 @@ namespace SigCompanion.Views
 {
     public partial class MainView : UserControl
     {
+        public static readonly StyledProperty<bool> ShowDashboardLogoProperty =
+            AvaloniaProperty.Register<MainView, bool>(nameof(ShowDashboardLogo), true);
+
+        public bool ShowDashboardLogo
+        {
+            get => GetValue(ShowDashboardLogoProperty);
+            set => SetValue(ShowDashboardLogoProperty, value);
+        }
+
         // Width below which the phone (two-page) layouts are used.
         private const double PhoneWidthThreshold = 500;
 

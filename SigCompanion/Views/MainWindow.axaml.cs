@@ -1,4 +1,6 @@
+using System;
 using Avalonia.Controls;
+using Avalonia.Controls.Chrome;
 
 namespace SigCompanion.Views
 {
@@ -7,6 +9,13 @@ namespace SigCompanion.Views
         public MainWindow()
         {
             InitializeComponent();
+
+            if (OperatingSystem.IsWindows())
+            {
+                WindowDrawnDecorations.SetTitleBarDecorations(this,
+                    TitleBarDecorations.MinimizeButton | TitleBarDecorations.MaximizeButton | TitleBarDecorations.CloseButton);
+                ExtendClientAreaToDecorationsHint = true;
+            }
         }
     }
 }
