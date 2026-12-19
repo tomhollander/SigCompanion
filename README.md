@@ -19,6 +19,9 @@ to the local Modbus interface or continue without it. You can change Modbus sett
 in Settings. Historical data, charts, and energy prices require a cloud sign-in; use **Sign In**
 in Settings to reconnect to the cloud.
 
+The battery gauge turns amber when the grid is disconnected. To keep it green instead, turn off
+**Change battery gauge colour when off grid** in Settings; the disconnected-grid icon still appears.
+
 ## Running tests
 
 With the .NET 10 SDK, run the tests from the repository root:

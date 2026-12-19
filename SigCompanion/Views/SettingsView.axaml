@@ -68,6 +68,9 @@
                         <ToggleSwitch Content="Show clock" Foreground="#FFFFFF" IsChecked="{Binding ShowClock, Mode=TwoWay}" />
                         <ToggleSwitch Content="Cycle pages when idle" Foreground="#FFFFFF" IsChecked="{Binding CyclePagesWhenIdle, Mode=TwoWay}" />
                         <ToggleSwitch Content="Enable animations" Foreground="#FFFFFF" IsChecked="{Binding EnableAnimations, Mode=TwoWay}" />
+                        <ToggleSwitch Foreground="#FFFFFF" IsChecked="{Binding ChangeBatteryGaugeColourWhenOffGrid, Mode=TwoWay}">
+                            <TextBlock Text="Change battery gauge colour when off grid" TextWrapping="Wrap" />
+                        </ToggleSwitch>
                         <StackPanel Spacing="6">
                             <TextBlock Text="Chart data" Foreground="#BEBEBE" />
                             <ComboBox ItemsSource="{Binding ChartDataOptions}" SelectedItem="{Binding ChartData, Mode=TwoWay}" HorizontalAlignment="Stretch" MinWidth="260" />

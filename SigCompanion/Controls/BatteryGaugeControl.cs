@@ -20,7 +20,7 @@ public sealed class BatteryGaugeControl : Control
     private const double SegmentSweep = TotalSweep / Segments;
     private const double GapDegrees = 2.4d;
 
-    private readonly record struct RingKey(double Width, double Height, double SocPercent, double ReservePercent, bool IsGridConnected, IBrush InnerCircleBrush);
+    private readonly record struct RingKey(double Width, double Height, double SocPercent, double ReservePercent, bool UseOffGridColour, IBrush InnerCircleBrush);
 
     private readonly record struct RingLayout(Point Center, double Radius, double RingThickness, double Size)
     {
@@ -56,6 +56,9 @@ public sealed class BatteryGaugeControl : Control
     public static readonly StyledProperty<bool> EnableAnimationsProperty =
         AvaloniaProperty.Register<BatteryGaugeControl, bool>(nameof(EnableAnimations), true);
 
+    public static readonly StyledProperty<bool> ChangeBatteryGaugeColourWhenOffGridProperty =
+        AvaloniaProperty.Register<BatteryGaugeControl, bool>(nameof(ChangeBatteryGaugeColourWhenOffGrid), true);
+
     private static readonly Color GreenColor = PowerColors.Battery;
     private static readonly Color AmberColor = Color.Parse("#F9A825");
     private static readonly IBrush GreenBrush = new SolidColorBrush(GreenColor);
@@ -76,7 +79,8 @@ public sealed class BatteryGaugeControl : Control
     static BatteryGaugeControl()
     {
         AffectsRender<BatteryGaugeControl>(StateOfChargeProperty, ReservePercentProperty, IsGridConnectedProperty,
-            BatteryPowerProperty, IsBatteryChargingProperty, IsBatteryDischargingProperty, EnableAnimationsProperty);
+            BatteryPowerProperty, IsBatteryChargingProperty, IsBatteryDischargingProperty, EnableAnimationsProperty,
+            ChangeBatteryGaugeColourWhenOffGridProperty);
     }
 
     public BatteryGaugeControl()
@@ -146,6 +150,12 @@ public sealed class BatteryGaugeControl : Control
         set => SetValue(EnableAnimationsProperty, value);
     }
 
+    public bool ChangeBatteryGaugeColourWhenOffGrid
+    {
+        get => GetValue(ChangeBatteryGaugeColourWhenOffGridProperty);
+        set => SetValue(ChangeBatteryGaugeColourWhenOffGridProperty, value);
+    }
+
     public double StateOfCharge
     {
         get => GetValue(StateOfChargeProperty);
@@ -179,19 +189,20 @@ public sealed class BatteryGaugeControl : Control
         var clampedSoc = Math.Clamp(StateOfCharge, 0d, 100d);
         var reservePercent = Math.Clamp(ReservePercent, 0d, 100d);
         var innerCircleBrush = IsBatteryCharging ? ChargingBrush : IsBatteryDischarging ? PowerColors.GridBrush : InactiveBrush;
-        var key = new RingKey(width, height, clampedSoc, reservePercent, IsGridConnected, innerCircleBrush);
+        var useOffGridColour = ChangeBatteryGaugeColourWhenOffGrid && !IsGridConnected;
+        var key = new RingKey(width, height, clampedSoc, reservePercent, useOffGridColour, innerCircleBrush);
         var layout = RingLayout.Create(width, height);
         if (_ringKey != key)
         {
             _ringKey = key;
-            _backgroundRing = BuildBackgroundRing(layout, clampedSoc, IsGridConnected);
+            _backgroundRing = BuildBackgroundRing(layout, clampedSoc, useOffGridColour);
             _foregroundRing = BuildForegroundRing(layout, reservePercent, innerCircleBrush);
         }
 
         _backgroundRing.Draw(context);
 
         var activePen = _activePen;
-        activePen.Brush = IsGridConnected ? GreenBrush : AmberBrush;
+        activePen.Brush = useOffGridColour ? AmberBrush : GreenBrush;
         activePen.Thickness = layout.RingThickness;
 
         var fillSoc = clampedSoc;
@@ -224,12 +235,12 @@ public sealed class BatteryGaugeControl : Control
         // center content (icons/text) is layered in XAML for now.
     }
 
-    private static DrawingGroup BuildBackgroundRing(RingLayout layout, double clampedSoc, bool isGridConnected)
+    private static DrawingGroup BuildBackgroundRing(RingLayout layout, double clampedSoc, bool useOffGridColour)
     {
         var group = new DrawingGroup();
         var darkPen = new Pen
         {
-            Brush = isGridConnected ? DarkGreenBrush : DarkAmberBrush,
+            Brush = useOffGridColour ? DarkAmberBrush : DarkGreenBrush,
             Thickness = layout.RingThickness,
             LineCap = PenLineCap.Flat,
         };

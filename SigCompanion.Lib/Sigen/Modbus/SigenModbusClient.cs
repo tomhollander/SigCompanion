@@ -45,7 +45,7 @@ public sealed class SigenModbusClient : IDisposable
             GridSensorStatus = 1,
             GridSensorActivePower = Random.Shared.Next(0, 10000) - 5000,
             GridSensorReactivePower = 1000,
-            OnOffGridStatus = 0,
+            OnOffGridStatus = 1,
             MaxActivePower = 10000,
             MaxApparentPower = 12000,
             EnergyStorageSystemSoc = 80,

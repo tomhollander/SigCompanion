@@ -16,8 +16,9 @@
                                       BatteryPower="{Binding PowerFlows.BatteryPower}"
                                       IsBatteryCharging="{Binding IsBatteryCharging}"
                                       IsBatteryDischarging="{Binding IsBatteryDischarging}"
-                                      EnableAnimations="{Binding EnableAnimations}" />
- 
+                                      EnableAnimations="{Binding EnableAnimations}"
+                                      ChangeBatteryGaugeColourWhenOffGrid="{Binding ChangeBatteryGaugeColourWhenOffGrid}" />
+
         <Image Source="/Assets/grid_disconnected.png"
                 Width="34"
                 Height="34"

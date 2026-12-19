@@ -352,6 +352,20 @@ namespace SigCompanion.ViewModels
             }
         }
 
+        private bool changeBatteryGaugeColourWhenOffGrid = true;
+        public bool ChangeBatteryGaugeColourWhenOffGrid
+        {
+            get => changeBatteryGaugeColourWhenOffGrid;
+            set
+            {
+                if (SetProperty(ref changeBatteryGaugeColourWhenOffGrid, value))
+                {
+                    _settings.ChangeBatteryGaugeColourWhenOffGrid = value;
+                    _settingsStore.Save(_settings);
+                }
+            }
+        }
+
         private bool playBatterySounds = true;
         public bool PlayBatterySounds
         {
@@ -706,6 +720,7 @@ namespace SigCompanion.ViewModels
             ShowClock = _settings.ShowClock;
             CyclePagesWhenIdle = _settings.CyclePagesWhenIdle;
             EnableAnimations = _settings.EnableAnimations;
+            ChangeBatteryGaugeColourWhenOffGrid = _settings.ChangeBatteryGaugeColourWhenOffGrid;
             PlayBatterySounds = _settings.PlayBatterySounds;
             ShowEnergyPrices = _settings.ShowEnergyPrices;
             ChartData = _settings.ChartData;
@@ -961,6 +976,7 @@ namespace SigCompanion.ViewModels
                 ShowClock = _settings.ShowClock,
                 CyclePagesWhenIdle = _settings.CyclePagesWhenIdle,
                 EnableAnimations = _settings.EnableAnimations,
+                ChangeBatteryGaugeColourWhenOffGrid = _settings.ChangeBatteryGaugeColourWhenOffGrid,
                 PlayBatterySounds = _settings.PlayBatterySounds,
                 ShowEnergyPrices = _settings.ShowEnergyPrices,
                 SigenergyBuyThresholds = _settings.SigenergyBuyThresholds,

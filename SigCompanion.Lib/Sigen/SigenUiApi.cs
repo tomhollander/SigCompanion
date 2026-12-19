@@ -7,7 +7,7 @@ public sealed class SigenUiApi
 {
     private const string HistoricalLevelDay = "Day";
     private static readonly TimeSpan DefaultCachePeriod = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan HistoricalYesterdayCachePeriod = TimeSpan.FromDays(400);
+    private static readonly TimeSpan HistoricalYesterdayCachePeriod = TimeSpan.FromHours(4);
     private static readonly TimeSpan YesterdayBillCachePeriod = TimeSpan.FromMinutes(30);
 
     private readonly SigenCachedApiClient _cachedApiClient;
@@ -106,11 +106,11 @@ public sealed class SigenUiApi
         var heatPumpPower = RequirePowerValue(energyFlow.HeatPumpPower, "heatPumpPower");
         var batteryPower = RequirePowerValue(energyFlow.BatteryPower, "batteryPower");
 
-        if (pvPower == 0m)
-        {
+        // if (pvPower == 0m) // Disable this because it doesn't work for hybrid AC/DC systems. Keep the code in case we want it back later
+        // {
             var homePower = loadPower + evPower + acPower + heatPumpPower;
             pvPower = Math.Max(0m, homePower + gridPower + batteryPower);
-        }
+        //}
 
         return new SigenPowerFlowSnapshot
         {

@@ -64,6 +64,44 @@ public sealed class SignedOutModeTests
     }
 
     [Fact]
+    public async Task BatteryGaugeColourSettingPersistsAcrossRestartAndSignOut()
+    {
+        var path = Path.GetTempFileName();
+        using var http = new HttpClient(new StubHandler(_ => throw new InvalidOperationException("Unexpected cloud request.")));
+        var store = new AppSettingsStore(path);
+        var viewModel = CreateViewModel(store, http);
+        MainViewModel? restarted = null;
+        try
+        {
+            Assert.True(viewModel.ChangeBatteryGaugeColourWhenOffGrid);
+            viewModel.ChangeBatteryGaugeColourWhenOffGrid = false;
+            Assert.False(store.Load().ChangeBatteryGaugeColourWhenOffGrid);
+
+            restarted = CreateViewModel(store, http);
+            Assert.False(restarted.ChangeBatteryGaugeColourWhenOffGrid);
+            await restarted.SignOutCommand.ExecuteAsync(null);
+            Assert.False(store.Load().ChangeBatteryGaugeColourWhenOffGrid);
+
+            restarted.ChangeBatteryGaugeColourWhenOffGrid = true;
+            Assert.True(store.Load().ChangeBatteryGaugeColourWhenOffGrid);
+        }
+        finally
+        {
+            viewModel.OnApplicationDeactivated();
+            restarted?.OnApplicationDeactivated();
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void BatteryGaugeColourDefaultsOnForExistingSettings()
+    {
+        var settings = System.Text.Json.JsonSerializer.Deserialize<AppSettings>("{}");
+        Assert.NotNull(settings);
+        Assert.True(settings.ChangeBatteryGaugeColourWhenOffGrid);
+    }
+
+    [Fact]
     public async Task SignedOutStartupPollsModbusAndResumesAfterActivationWithoutCloudRequests()
     {
         var path = Path.GetTempFileName();
