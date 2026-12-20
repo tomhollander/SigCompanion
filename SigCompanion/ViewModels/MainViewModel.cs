@@ -1069,12 +1069,14 @@ namespace SigCompanion.ViewModels
 
         public void OnApplicationDeactivated()
         {
+            System.Diagnostics.Debug.WriteLine("Application deactivated.");
             _isDeactivated = true;
             StopPolling();
         }
 
         public void OnApplicationActivated()
         {
+            System.Diagnostics.Debug.WriteLine("Application activated.");
             if (!_isDeactivated)
             {
                 return;
