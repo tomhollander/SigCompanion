@@ -44,5 +44,7 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Sig Companion connects to your Sigenergy system on your local network to read real-time energy data via Modbus.</string>
 </dict>
 </plist>

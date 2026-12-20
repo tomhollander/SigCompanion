@@ -19,6 +19,12 @@ to the local Modbus interface or continue without it. You can change Modbus sett
 in Settings. Historical data, charts, and energy prices require a cloud sign-in; use **Sign In**
 in Settings to reconnect to the cloud.
 
+If the Modbus connection drops during a register read, Sig Companion reconnects and retries
+that read once before treating it as failed. Modbus protocol errors are not retried.
+If total-load register 30284 cannot be read (for example, on older firmware), total load is
+approximated as plant active power + grid sensor active power + third-party inverter active power.
+The app tries the total-load register again on each refresh.
+
 The battery gauge turns amber when the grid is disconnected. To keep it green instead, turn off
 **Change battery gauge colour when off grid** in Settings; the disconnected-grid icon still appears.
 

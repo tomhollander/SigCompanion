@@ -44,6 +44,95 @@ public sealed class SigenModbusClientTests
     }
 
     [Theory]
+    [InlineData(false, 0, 0d)]
+    [InlineData(false, 9876, 9.876)]
+    [InlineData(false, -1234, -1.234)]
+    [InlineData(true, 0, 4.656)]
+    public async Task UsesMeasuredTotalLoadOrApproximatesWhenUnsupported(bool failTotalLoad, int rawLoad, double expectedLoad)
+    {
+        using var server = new ModbusServer
+        {
+            FailTotalLoad = failTotalLoad,
+            TotalLoadRaw = rawLoad,
+            PlantActivePowerRaw = 4321,
+            GridSensorActivePowerRaw = -1234,
+            ThirdPartyInverterActivePowerRaw = 1569
+        };
+        using var client = new SigenModbusClient("127.0.0.1", server.Port, 247);
+
+        var plant = await client.GetPlantInformationAsync();
+
+        Assert.Equal((decimal)expectedLoad, plant.TotalLoadPower);
+        Assert.Equal(4.321m, plant.PlantActivePower);
+        Assert.Equal(-1.234m, plant.GridSensorActivePower);
+        Assert.Equal(1.569m, plant.ThirdPartyInverterActivePower);
+        Assert.Equal(-1.234m, plant.DcEvChargingPower);
+        Assert.Equal(7.654m, plant.AcEvChargingPower);
+        Assert.Equal(((byte)3, (ushort)30284, (ushort)2), Assert.Single(server.Requests.Where(request => request.Address == 30284)));
+
+        server.FailTotalLoad = false;
+        server.TotalLoadRaw = 12345;
+        Assert.Equal(12.345m, (await client.GetPlantInformationAsync()).TotalLoadPower);
+        Assert.Equal(2, server.Requests.Count(request => request.Address == 30284));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApproximatesTotalLoadAfterTransportRetryFails(bool resetConnection)
+    {
+        using var server = new ModbusServer
+        {
+            FaultAddress = 30284,
+            PlantActivePowerRaw = -4321,
+            GridSensorActivePowerRaw = 1234,
+            ThirdPartyInverterActivePowerRaw = -1569
+        };
+        var fault = resetConnection ? ResponseFault.ResetConnection : ResponseFault.TruncatedPayload;
+        server.ResponseFaults.Enqueue(fault);
+        server.ResponseFaults.Enqueue(fault);
+        using var client = new SigenModbusClient("127.0.0.1", server.Port, 247);
+
+        var plant = await client.GetPlantInformationAsync();
+
+        Assert.Equal(-4.656m, plant.TotalLoadPower);
+        Assert.Equal(2, server.Requests.Count(request => request.Address == 30284));
+        Assert.Equal(3, server.ConnectionCount);
+        Assert.Equal(-1.234m, plant.DcEvChargingPower);
+        Assert.Equal(7.654m, plant.AcEvChargingPower);
+    }
+
+    [Fact]
+    public async Task DoesNotApproximateTotalLoadWhenCanceledDuringRead()
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var server = new ModbusServer { FaultAddress = 30284 };
+        server.ResponseFaults.Enqueue(ResponseFault.TruncatedPayload);
+        server.RequestReceived += () =>
+        {
+            if (server.Requests.Last().Address == 30284)
+            {
+                cancellation.Cancel();
+            }
+        };
+        using var client = new SigenModbusClient("127.0.0.1", server.Port, 247);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GetPlantInformationAsync(cancellation.Token));
+        Assert.Single(server.Requests.Where(request => request.Address == 30284));
+        Assert.DoesNotContain(server.Requests, request => request.Address == 30194);
+    }
+
+    [Fact]
+    public async Task StillSurfacesRequiredPlantReadFailure()
+    {
+        using var server = new ModbusServer { FailPlant = true };
+        using var client = new SigenModbusClient("127.0.0.1", server.Port, 247);
+
+        await Assert.ThrowsAnyAsync<IOException>(() => client.GetPlantInformationAsync());
+        Assert.Equal(((byte)3, (ushort)30000, (ushort)72), Assert.Single(server.Requests));
+    }
+
+    [Theory]
     [InlineData(0, 0d)]
     [InlineData(157, 15.7)]
     [InlineData(1000, 100d)]
@@ -59,11 +148,87 @@ public sealed class SigenModbusClientTests
         Assert.Equal(((byte)3, (ushort)40046, (ushort)1), Assert.Single(server.Requests));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReconnectsAndRetriesAfterIncompleteResponse(bool truncatePayload)
+    {
+        using var server = new ModbusServer { BackupSocRaw = 157 };
+        server.ResponseFaults.Enqueue(truncatePayload ? ResponseFault.TruncatedPayload : ResponseFault.TruncatedHeader);
+        using var client = new SigenModbusClient("127.0.0.1", server.Port, 247);
+
+        Assert.Equal(15.7m, await client.GetBackupSocAsync());
+        Assert.Equal(2, server.ConnectionCount);
+        Assert.Equal(new[] { ((byte)3, (ushort)40046, (ushort)1), ((byte)3, (ushort)40046, (ushort)1) }, server.Requests.ToArray());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReconnectsOnceAfterConnectionReset(bool resetRetry)
+    {
+        using var server = new ModbusServer { BackupSocRaw = 157 };
+        server.ResponseFaults.Enqueue(ResponseFault.ResetConnection);
+        if (resetRetry)
+        {
+            server.ResponseFaults.Enqueue(ResponseFault.ResetConnection);
+        }
+        using var client = new SigenModbusClient("127.0.0.1", server.Port, 247);
+
+        if (resetRetry)
+        {
+            var error = await Assert.ThrowsAsync<IOException>(() => client.GetBackupSocAsync());
+            Assert.IsType<SocketException>(error.InnerException);
+        }
+        else
+        {
+            Assert.Equal(15.7m, await client.GetBackupSocAsync());
+        }
+
+        Assert.Equal(2, server.ConnectionCount);
+        Assert.Equal(2, server.Requests.Count);
+    }
+
+    [Fact]
+    public async Task SurfacesEndOfStreamAfterOneRetry()
+    {
+        using var server = new ModbusServer();
+        server.ResponseFaults.Enqueue(ResponseFault.TruncatedHeader);
+        server.ResponseFaults.Enqueue(ResponseFault.TruncatedPayload);
+        using var client = new SigenModbusClient("127.0.0.1", server.Port, 247);
+
+        await Assert.ThrowsAsync<EndOfStreamException>(() => client.GetBackupSocAsync());
+        Assert.Equal(2, server.ConnectionCount);
+        Assert.Equal(2, server.Requests.Count);
+    }
+
+    [Fact]
+    public async Task DoesNotRetryWhenCanceledDuringRead()
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var server = new ModbusServer();
+        server.ResponseFaults.Enqueue(ResponseFault.TruncatedHeader);
+        server.RequestReceived += cancellation.Cancel;
+        using var client = new SigenModbusClient("127.0.0.1", server.Port, 247);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GetBackupSocAsync(cancellation.Token));
+        Assert.Equal(1, server.ConnectionCount);
+        Assert.Single(server.Requests);
+    }
+
+    internal enum ResponseFault
+    {
+        TruncatedHeader,
+        TruncatedPayload,
+        ResetConnection
+    }
+
     internal sealed class ModbusServer : IDisposable
     {
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource _cancellation = new();
         private readonly Task _acceptTask;
+        private int _connectionCount;
 
         public ModbusServer()
         {
@@ -76,7 +241,15 @@ public sealed class SigenModbusClientTests
         public bool FailDc { get; set; }
         public bool FailAc { get; set; }
         public bool FailPlant { get; set; }
+        public bool FailTotalLoad { get; set; }
+        public int TotalLoadRaw { get; set; }
+        public int PlantActivePowerRaw { get; init; }
+        public int GridSensorActivePowerRaw { get; init; }
+        public int ThirdPartyInverterActivePowerRaw { get; init; }
+        public ushort? FaultAddress { get; init; }
         public ushort BackupSocRaw { get; init; }
+        public int ConnectionCount => Volatile.Read(ref _connectionCount);
+        public ConcurrentQueue<ResponseFault> ResponseFaults { get; } = new();
         public ConcurrentQueue<(byte Function, ushort Address, ushort Count)> Requests { get; } = new();
         public event Action? RequestReceived;
 
@@ -87,6 +260,7 @@ public sealed class SigenModbusClientTests
                 while (!_cancellation.IsCancellationRequested)
                 {
                     var client = await _listener.AcceptTcpClientAsync(_cancellation.Token);
+                    Interlocked.Increment(ref _connectionCount);
                     _ = HandleConnectionAsync(client);
                 }
             }
@@ -111,7 +285,7 @@ public sealed class SigenModbusClientTests
                         var count = BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(10));
                         Requests.Enqueue((function, address, count));
                         RequestReceived?.Invoke();
-                        var fail = (address == 30000 && FailPlant) || (address == 31502 && FailDc) || (address == 32003 && FailAc);
+                        var fail = (address == 30000 && FailPlant) || (address == 30284 && FailTotalLoad) || (address == 31502 && FailDc) || (address == 32003 && FailAc);
                         var response = new byte[fail ? 9 : 9 + count * 2];
                         request.AsSpan(0, 4).CopyTo(response);
                         BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(4), (ushort)(response.Length - 6));
@@ -122,9 +296,33 @@ public sealed class SigenModbusClientTests
                         {
                             BinaryPrimitives.WriteInt32BigEndian(response.AsSpan(9), address == 31502 ? -1234 : 7654);
                         }
+                        else if (!fail && address == 30000)
+                        {
+                            BinaryPrimitives.WriteInt32BigEndian(response.AsSpan(9 + (30031 - 30000) * 2), PlantActivePowerRaw);
+                            BinaryPrimitives.WriteInt32BigEndian(response.AsSpan(9 + (30005 - 30000) * 2), GridSensorActivePowerRaw);
+                        }
+                        else if (!fail && address is 30284 or 30194)
+                        {
+                            BinaryPrimitives.WriteInt32BigEndian(response.AsSpan(9), address == 30284 ? TotalLoadRaw : ThirdPartyInverterActivePowerRaw);
+                        }
                         else if (address == 40046)
                         {
                             BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(9), BackupSocRaw);
+                        }
+
+                        if ((FaultAddress is null || FaultAddress == address) && ResponseFaults.TryDequeue(out var fault))
+                        {
+                            if (fault == ResponseFault.ResetConnection)
+                            {
+                                client.Client.Close(0);
+                            }
+                            else
+                            {
+                                var truncatedLength = fault == ResponseFault.TruncatedHeader ? 3 : response.Length - 1;
+                                await stream.WriteAsync(response.AsMemory(0, truncatedLength), _cancellation.Token);
+                            }
+
+                            return;
                         }
 
                         await stream.WriteAsync(response, _cancellation.Token);

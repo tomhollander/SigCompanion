@@ -1,5 +1,6 @@
 // #define SIMULATE_MODBUS
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Net.Sockets;
 using SigCompanion.Lib.Sigen.Models;
 
@@ -76,14 +77,17 @@ public sealed class SigenModbusClient : IDisposable
 #endif
 
         var registers = await ReadHoldingRegistersAsync(PlantInfoStartAddress, PlantInfoRegisterCount, cancellationToken);
-        var totalLoadRegisters = await ReadHoldingRegistersAsync(TotalLoadPowerAddress, 2, cancellationToken);
+        var totalLoadPower = await ReadOptionalPowerAsync(TotalLoadPowerAddress, cancellationToken);
         var thirdPartyInverterRegisters = await ReadHoldingRegistersAsync(ThirdPartyInverterActivePowerAddress, 2, cancellationToken);
+        var plantActivePower = ReadS32Scaled(registers, 30031, 1000);
+        var gridSensorActivePower = ReadS32Scaled(registers, 30005, 1000);
+        var thirdPartyInverterActivePower = (decimal)BinaryPrimitives.ReadInt32BigEndian(thirdPartyInverterRegisters) / 1000;
         var dcEvChargingPower = _dcEvChargingAvailable
-            ? await ReadOptionalEvChargingPowerAsync(DcEvChargingPowerAddress, cancellationToken)
+            ? await ReadOptionalPowerAsync(DcEvChargingPowerAddress, cancellationToken)
             : null;
         _dcEvChargingAvailable = dcEvChargingPower.HasValue;
         var acEvChargingPower = _acEvChargingAvailable
-            ? await ReadOptionalEvChargingPowerAsync(AcEvChargingPowerAddress, cancellationToken)
+            ? await ReadOptionalPowerAsync(AcEvChargingPowerAddress, cancellationToken)
             : null;
         _acEvChargingAvailable = acEvChargingPower.HasValue;
 
@@ -93,7 +97,7 @@ public sealed class SigenModbusClient : IDisposable
             SystemTimeZoneMinutes = ReadU16(registers, 30002),
             EmsWorkMode = ReadU16(registers, 30003),
             GridSensorStatus = ReadU16(registers, 30004),
-            GridSensorActivePower = ReadS32Scaled(registers, 30005, 1000),
+            GridSensorActivePower = gridSensorActivePower,
             GridSensorReactivePower = ReadS32Scaled(registers, 30007, 1000),
             OnOffGridStatus = ReadU16(registers, 30009),
             MaxActivePower = ReadU32Scaled(registers, 30010, 1000),
@@ -109,7 +113,7 @@ public sealed class SigenModbusClient : IDisposable
             GeneralAlarm2 = ReadU16(registers, 30028),
             GeneralAlarm3 = ReadU16(registers, 30029),
             GeneralAlarm4 = ReadU16(registers, 30030),
-            PlantActivePower = ReadS32Scaled(registers, 30031, 1000),
+            PlantActivePower = plantActivePower,
             PlantReactivePower = ReadS32Scaled(registers, 30033, 1000),
             PhotovoltaicPower = ReadS32Scaled(registers, 30035, 1000),
             EssPower = ReadS32Scaled(registers, 30037, 1000),
@@ -130,8 +134,8 @@ public sealed class SigenModbusClient : IDisposable
             AvailableMaxDischargingCapacity = ReadU32Scaled(registers, 30066, 100),
             RatedEssChargingPower = ReadU32Scaled(registers, 30068, 1000),
             RatedEssDischargingPower = ReadU32Scaled(registers, 30070, 1000),
-            TotalLoadPower = (decimal)BinaryPrimitives.ReadInt32BigEndian(totalLoadRegisters) / 1000,
-            ThirdPartyInverterActivePower = (decimal)BinaryPrimitives.ReadInt32BigEndian(thirdPartyInverterRegisters) / 1000,
+            TotalLoadPower = totalLoadPower ?? plantActivePower + gridSensorActivePower + thirdPartyInverterActivePower,
+            ThirdPartyInverterActivePower = thirdPartyInverterActivePower,
             AcEvChargingPower = acEvChargingPower,
             DcEvChargingPower = dcEvChargingPower
         };
@@ -148,7 +152,7 @@ public sealed class SigenModbusClient : IDisposable
 #endif
     }
 
-    private async Task<decimal?> ReadOptionalEvChargingPowerAsync(ushort address, CancellationToken cancellationToken)
+    private async Task<decimal?> ReadOptionalPowerAsync(ushort address, CancellationToken cancellationToken)
     {
         try
         {
@@ -158,6 +162,7 @@ public sealed class SigenModbusClient : IDisposable
         catch (Exception ex) when (ex is IOException or SocketException or TimeoutException)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            Debug.WriteLine($"Optional Modbus power read failed at {address}: {ex}");
             Dispose();
             return null;
         }
@@ -169,9 +174,41 @@ public sealed class SigenModbusClient : IDisposable
         timeoutCts.CancelAfter(RequestTimeout);
         var token = timeoutCts.Token;
 
+        try
+        {
+            try
+            {
+                return await ReadHoldingRegistersOnceAsync(startAddress, count, token);
+            }
+            catch (IOException ex) when (ex is not ModbusResponseException && !token.IsCancellationRequested)
+            {
+                Debug.WriteLine($"Modbus I/O failed reading registers starting at {startAddress}; reconnecting once: {ex.Message}");
+                Dispose();
+            }
+
+            return await ReadHoldingRegistersOnceAsync(startAddress, count, token);
+        }
+        catch (OperationCanceledException)
+        {
+            Dispose();
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new TimeoutException($"Modbus request timed out after {RequestTimeout.TotalSeconds}s.");
+        }
+        catch (Exception ex) when (ex is IOException or SocketException)
+        {
+            Dispose();
+            cancellationToken.ThrowIfCancellationRequested();
+            throw;
+        }
+    }
+
+    private async Task<byte[]> ReadHoldingRegistersOnceAsync(ushort startAddress, ushort count, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+
         var request = new byte[12];
-        _transactionId++;
-        BinaryPrimitives.WriteUInt16BigEndian(request.AsSpan(0), _transactionId);
+        var transactionId = ++_transactionId;
+        BinaryPrimitives.WriteUInt16BigEndian(request.AsSpan(0), transactionId);
         BinaryPrimitives.WriteUInt16BigEndian(request.AsSpan(2), 0);
         BinaryPrimitives.WriteUInt16BigEndian(request.AsSpan(4), 6);
         request[6] = _slaveAddress;
@@ -179,68 +216,57 @@ public sealed class SigenModbusClient : IDisposable
         BinaryPrimitives.WriteUInt16BigEndian(request.AsSpan(8), startAddress);
         BinaryPrimitives.WriteUInt16BigEndian(request.AsSpan(10), count);
 
-        try
+        await EnsureConnectedAsync(token);
+        await _stream!.WriteAsync(request, token);
+
+        var header = new byte[MbapHeaderLength];
+        await _stream.ReadExactlyAsync(header, token);
+
+        if (BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(0)) != transactionId)
         {
-            await EnsureConnectedAsync(token);
-            await _stream!.WriteAsync(request, token);
-
-            var header = new byte[MbapHeaderLength];
-            await _stream.ReadExactlyAsync(header, token);
-
-            if (BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(0)) != _transactionId)
-            {
-                throw new IOException("Unexpected Modbus transaction ID in response.");
-            }
-
-            var length = BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(4));
-            if (length < 2)
-            {
-                throw new IOException("Invalid Modbus response length.");
-            }
-
-            var payload = new byte[length];
-            await _stream.ReadExactlyAsync(payload, token);
-
-            if (payload[0] != _slaveAddress)
-            {
-                throw new IOException("Unexpected Modbus unit ID in response.");
-            }
-
-            var body = payload.AsSpan(1).ToArray();
-            return ParseResponse(body, startAddress, count);
+            throw new ModbusResponseException("Unexpected Modbus transaction ID in response.");
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+
+        var length = BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(4));
+        if (length < 2)
         {
-            Dispose();
-            throw new TimeoutException($"Modbus request timed out after {RequestTimeout.TotalSeconds}s.");
+            throw new ModbusResponseException("Invalid Modbus response length.");
         }
-        catch (IOException)
+
+        var payload = new byte[length];
+        await _stream.ReadExactlyAsync(payload, token);
+
+        if (payload[0] != _slaveAddress)
         {
-            Dispose();
-            throw;
+            throw new ModbusResponseException("Unexpected Modbus unit ID in response.");
         }
+
+        var body = payload.AsSpan(1).ToArray();
+        return ParseResponse(body, startAddress, count);
     }
 
     private static byte[] ParseResponse(byte[] body, ushort startAddress, ushort count)
     {
         if (body.Length < 2)
         {
-            throw new IOException("Invalid Modbus response length.");
+            throw new ModbusResponseException("Invalid Modbus response length.");
         }
 
         if (body[0] == (ReadHoldingRegistersFunction | 0x80))
         {
-            throw new IOException($"Modbus exception code {body[1]} reading registers starting at {startAddress}.");
+            throw new ModbusResponseException($"Modbus exception code {body[1]} reading registers starting at {startAddress}.");
         }
 
         var byteCount = body[1];
         if (body[0] != ReadHoldingRegistersFunction || byteCount != count * 2 || body.Length != byteCount + 2)
         {
-            throw new IOException("Unexpected Modbus response.");
+            throw new ModbusResponseException("Unexpected Modbus response.");
         }
 
         return body.AsSpan(2, byteCount).ToArray();
     }
+
+    private sealed class ModbusResponseException(string message) : IOException(message);
 
     private async Task EnsureConnectedAsync(CancellationToken cancellationToken)
     {
