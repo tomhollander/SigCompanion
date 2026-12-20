@@ -8,7 +8,14 @@ public sealed class SigenRateLimitException : InvalidOperationException
     public const int RateLimitCode = 1201;
 
     public SigenRateLimitException()
-        : base("The Sigenergy API is rate-limiting requests. Please try again in a few minutes.")
+        : this(null)
+    {
+    }
+
+    public SigenRateLimitException(string? apiMessage)
+        : base(string.IsNullOrWhiteSpace(apiMessage)
+            ? "The Sigenergy API is rate-limiting requests. Please try again in a few minutes."
+            : $"The Sigenergy API is rate-limiting requests. Please try again in a few minutes. API message: {apiMessage}")
     {
     }
 }

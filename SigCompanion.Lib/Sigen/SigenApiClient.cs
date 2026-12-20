@@ -13,6 +13,7 @@ public sealed class SigenApiClient
     private readonly JsonSerializerOptions _serializerOptions;
     private readonly object _sync = new();
     private const string UserAgent = "SigCompanion/1.0";
+    private const int InvalidTokenCode = 2090;
 
     private SigenCredentials? _credentials;
     private SigenLoginContext? _loginContext;
@@ -107,15 +108,22 @@ public sealed class SigenApiClient
             includeAuthorization: false,
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
-        var envelope = await DeserializeEnvelopeAsync<JsonElement>(response, cancellationToken).ConfigureAwait(false);
+        SigenApiEnvelope<JsonElement> envelope;
+        try
+        {
+            envelope = await DeserializeEnvelopeAsync<JsonElement>(response, cancellationToken).ConfigureAwait(false);
+        }
+        catch (SigenApiException ex) when (IsAuthenticationFailure(ex.Message))
+        {
+            throw new SigenAuthenticationException(ex.Message);
+        }
 
         var tokenPayload = TryParseTokenPayload(envelope.Data);
 
         if (!response.IsSuccessStatusCode || tokenPayload is null || string.IsNullOrWhiteSpace(tokenPayload.AccessToken))
         {
             var message = envelope.Message ?? envelope.Msg ?? "Sigen login failed.";
-            if (message.Contains("authentication failed", StringComparison.OrdinalIgnoreCase)
-                || message.Contains("User account is locked", StringComparison.OrdinalIgnoreCase))
+            if (IsAuthenticationFailure(message))
             {
                 throw new SigenAuthenticationException(message);
             }
@@ -285,7 +293,7 @@ public sealed class SigenApiClient
         using var response = await SendAuthorizedAsync(HttpMethod.Get, path, query, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         var envelope = await DeserializeEnvelopeAsync<JsonElement>(response, cancellationToken).ConfigureAwait(false);
-        if (envelope.Code != 0 || envelope.Data.ValueKind != JsonValueKind.Object)
+        if (envelope.Data.ValueKind != JsonValueKind.Object)
         {
             throw new InvalidOperationException($"Sigenergy returned no data for {path} (code {envelope.Code}).");
         }
@@ -314,7 +322,19 @@ public sealed class SigenApiClient
         await EnsureAuthenticatedAsync(cancellationToken).ConfigureAwait(false);
 
         var response = await SendAsync(method, path, query, body, includeAuthorization: true, cancellationToken: cancellationToken).ConfigureAwait(false);
-        if (response.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden))
+        bool shouldRetry;
+        try
+        {
+            shouldRetry = response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                || await IsInvalidTokenResponseAsync(response, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
+
+        if (!shouldRetry)
         {
             return response;
         }
@@ -323,6 +343,16 @@ public sealed class SigenApiClient
         await LoginAsync(cancellationToken).ConfigureAwait(false);
 
         return await SendAsync(method, path, query, body, includeAuthorization: true, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<bool> IsInvalidTokenResponseAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        var content = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+        using var stream = new MemoryStream(content, writable: false);
+        using var document = await TryParseJsonAsync(stream, cancellationToken).ConfigureAwait(false);
+        return document is not null
+            && TryGetApiCode(document.RootElement, out var code)
+            && code == InvalidTokenCode;
     }
 
     private async Task<HttpResponseMessage> SendAsync(
@@ -378,17 +408,12 @@ public sealed class SigenApiClient
         if (!response.IsSuccessStatusCode)
         {
             using var errorDocument = await TryParseJsonAsync(stream, cancellationToken).ConfigureAwait(false);
-            if (IsRateLimitResponse(errorDocument))
+            if (errorDocument is not null)
             {
-                throw new SigenRateLimitException();
+                ValidateApiResponse(errorDocument.RootElement, requireCode: false);
             }
 
-            var bodyMessage = errorDocument is not null
-                && errorDocument.RootElement.TryGetProperty("msg", out var msgElement)
-                && msgElement.ValueKind == JsonValueKind.String
-                    ? msgElement.GetString()
-                    : null;
-
+            var bodyMessage = errorDocument is not null ? GetResponseMessage(errorDocument.RootElement) : null;
             throw new HttpRequestException(
                 bodyMessage ?? $"Sigen API request failed with HTTP {(int)response.StatusCode} ({response.ReasonPhrase}).",
                 null,
@@ -397,12 +422,8 @@ public sealed class SigenApiClient
 
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
 
-        // Check the code before typed deserialization: rate-limit responses return data: {},
-        // which cannot be deserialized into types such as string.
-        if (IsRateLimitResponse(document))
-        {
-            throw new SigenRateLimitException();
-        }
+        // Error payloads may have a different data shape from successful responses.
+        ValidateApiResponse(document.RootElement, requireCode: true);
 
         var envelope = document.RootElement.Deserialize<SigenApiEnvelope<T>>();
 
@@ -426,11 +447,61 @@ public sealed class SigenApiClient
         }
     }
 
-    private static bool IsRateLimitResponse(JsonDocument? document) =>
-        document is not null
-        && document.RootElement.TryGetProperty("code", out var codeElement)
-        && codeElement.ValueKind == JsonValueKind.Number
-        && codeElement.GetInt32() == SigenRateLimitException.RateLimitCode;
+    private static void ValidateApiResponse(JsonElement root, bool requireCode)
+    {
+        if (!TryGetApiCode(root, out var code))
+        {
+            if (requireCode)
+            {
+                throw new InvalidOperationException("Sigen API returned an invalid response: missing or invalid result code.");
+            }
+
+            return;
+        }
+
+        if (code == 0)
+        {
+            return;
+        }
+
+        var message = GetResponseMessage(root);
+        if (code == SigenRateLimitException.RateLimitCode)
+        {
+            throw new SigenRateLimitException(message);
+        }
+
+        throw new SigenApiException(code, message);
+    }
+
+    private static bool TryGetApiCode(JsonElement root, out int code)
+    {
+        code = default;
+        return root.ValueKind == JsonValueKind.Object
+            && root.TryGetProperty("code", out var codeElement)
+            && codeElement.ValueKind == JsonValueKind.Number
+            && codeElement.TryGetInt32(out code);
+    }
+
+    private static string? GetResponseMessage(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        if (root.TryGetProperty("msg", out var message) && message.ValueKind == JsonValueKind.String)
+        {
+            return message.GetString();
+        }
+
+        return root.TryGetProperty("message", out message) && message.ValueKind == JsonValueKind.String
+            ? message.GetString()
+            : null;
+    }
+
+    private static bool IsAuthenticationFailure(string message) =>
+        message.Contains("authentication failed", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("User account is locked", StringComparison.OrdinalIgnoreCase);
 
     private SigenTokenPayload? TryParseTokenPayload(JsonElement tokenData)
     {
