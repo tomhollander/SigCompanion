@@ -7,6 +7,7 @@ using data from the cloud API and local Modbus interface.
 
 Store installation links:
  - [Android (Google Play)](https://play.google.com/store/apps/details?id=com.thirtyhippos.sigcompanion)
+ - [iOS (Apple App Store)](https://apps.apple.com/us/app/sig-companion/id6846248345)
  - [Windows (Microsoft Store)](https://apps.microsoft.com/detail/9P4P4R8PHNBM)
  - [Linux (Flatpak via manual download)](https://github.com/tomhollander/SigCompanion/releases/)
 
